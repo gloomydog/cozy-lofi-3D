@@ -227,11 +227,12 @@ impl Renderer {
     pub fn shot<A>(&self, area: i32, w: i32, h: i32, f: &Frame, back: &Fx, front: &Fx, cards: &Fx, over: Option<Over<A>>) -> Vec<u8> {
         let gl = &self.gl;
         unsafe {
-            let fb = |samples| {
+            let mut rbs = vec![];
+            let mut fb = |samples| {
                 let f = gl.create_framebuffer().unwrap(); gl.bind_framebuffer(glow::FRAMEBUFFER, Some(f));
                 for (fmt, at) in [(glow::RGBA8, glow::COLOR_ATTACHMENT0), (glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT)] {
                     let r = gl.create_renderbuffer().unwrap(); gl.bind_renderbuffer(glow::RENDERBUFFER, Some(r)); gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, samples, fmt, w, h);
-                    gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, at, glow::RENDERBUFFER, Some(r));
+                    gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, at, glow::RENDERBUFFER, Some(r)); rbs.push(r);
                 }
                 f
             };
@@ -239,7 +240,7 @@ impl Renderer {
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(rs)); gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST); gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(rs));
             let mut px = vec![0u8; (w * h * 4) as usize]; gl.read_pixels(0, 0, w, h, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut px)));
             assert_eq!(gl.get_error(), glow::NO_ERROR);
-            gl.delete_framebuffer(ms); gl.delete_framebuffer(rs);
+            gl.delete_framebuffer(ms); gl.delete_framebuffer(rs); for r in rbs { gl.delete_renderbuffer(r); }
             px.chunks(w as usize * 4).rev().flatten().copied().collect()
         }
     }
