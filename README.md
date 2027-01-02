@@ -2,6 +2,8 @@
 
 **A cozy little 3D room that floats on your Linux or Windows desktop, with a tiny companion living in it.**
 
+**[Get it on itch.io](https://gloomydog-game.itch.io/claude-chan-big-fat-fish-lofi-cozy-room)** or from [GitHub Releases](https://github.com/gloomydog/cozy-lofi-3D/releases).
+
 They read, type, snack and nap on their own while the light outside the window follows your clock. Move the furniture, repaint the walls, put on some lo-fi, and leave it in the corner of your screen while you work.
 
 | Choose a companion | Claude's Room at dusk |
