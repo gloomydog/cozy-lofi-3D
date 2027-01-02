@@ -132,7 +132,7 @@ dependencies = [
 
 [[package]]
 name = "cozy-room"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "alsa",
  "calloop",
@@ -145,6 +145,8 @@ dependencies = [
  "smithay-client-toolkit",
  "wayland-client",
  "wayland-egl",
+ "windows-sys 0.61.2",
+ "xkeysym",
 ]
 
 [[package]]

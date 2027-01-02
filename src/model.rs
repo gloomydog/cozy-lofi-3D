@@ -82,7 +82,10 @@ fn halve(m: Image) -> Image {
 }
 
 /// 使い終わったメモリを OS へ返す
-pub fn trim() { unsafe extern "C" { fn malloc_trim(pad: usize) -> i32; } unsafe { malloc_trim(0); } }
+pub fn trim() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))] { unsafe extern "C" { fn malloc_trim(pad: usize) -> i32; } unsafe { malloc_trim(0); } }
+    #[cfg(windows)] { use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize}; unsafe { SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX); } }
+}
 
 impl Model {
     /// GPU へ送り終えたものを手放す
@@ -336,7 +339,7 @@ mod tests {
     fn stays_on_the_desk(i: usize) {
         let c = &CAST[i]; let mut m = Model::load(c);
         let hold: Vec<bool> = { let mut h = vec![false; m.nodes.len()]; for &n in &m.order { h[n] = m.props.contains(&n) || m.arms.iter().any(|a| a[2] == n) || m.nodes[n].parent.is_some_and(|p| h[p]); } h };
-        for id in ["desk", "desk_modern", "kotatsu"] { let l = Layout(vec![Placed::new(0, Vec3::ZERO, 0.), Placed::new(find(id).unwrap(), vec3(0.4, 0., -0.3), 30.)]); let w = std::rc::Rc::new(World::new(&l, c)); let (_, rect, top, desk) = &w.desks[0];
+        for id in ["desk", "desk_modern", "kotatsu", "table_round", "chabudai", "tea_table", "library_desk"] { let l = Layout(vec![Placed::new(0, Vec3::ZERO, 0.), Placed::new(find(id).unwrap(), vec3(0.4, 0., -0.3), 30.)], crate::items::HALF); let w = std::rc::Rc::new(World::new(&l, c)); let (_, rect, top, desk) = &w.desks[0];
         for a in c.acts("desk").2.iter().filter(|a| a.clip != "sleep") {
             let mut b = Brain::new(c, w.clone(), 12., 5); b.go("desk"); while !b.arrived() { b.update(1. / 30.); }
             b.force(a.clip); for _ in 0..60 { b.update(1. / 30.); }

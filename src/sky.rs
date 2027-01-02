@@ -25,6 +25,7 @@ pub fn light(hour: f32) -> Light {
 }
 
 /// 今の時刻 (0〜24、端末の時間帯)
+#[cfg(unix)]
 pub fn now() -> f32 {
     #[repr(C)] struct Tm { sec: i32, min: i32, hour: i32, rest: [i32; 6], off: std::ffi::c_long, zone: *const u8 }
     unsafe extern "C" { fn time(t: *mut i64) -> i64; fn localtime_r(t: *const i64, tm: *mut Tm) -> *mut Tm; }
@@ -33,3 +34,5 @@ pub fn now() -> f32 {
     let _ = (tm.rest, tm.off, tm.zone);
     tm.hour as f32 + tm.min as f32 / 60. + tm.sec as f32 / 3600.
 }
+#[cfg(windows)]
+pub fn now() -> f32 { let mut t = unsafe { std::mem::zeroed() }; unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t); } t.wHour as f32 + t.wMinute as f32 / 60. + t.wSecond as f32 / 3600. }

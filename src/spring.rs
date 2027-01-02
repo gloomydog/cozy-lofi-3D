@@ -68,7 +68,7 @@ impl Springs {
         self.acc = (self.acc + dt).min(0.1);
         let steps = (self.acc / STEP) as u32;
         self.acc -= steps as f32 * STEP;
-        for _ in 0..steps { self.time += STEP; self.pass(locals, globals, world, true); }
+        for _ in 0..steps { self.time = (self.time + STEP) % crate::DAY; self.pass(locals, globals, world, true); }
         self.pass(locals, globals, world, false);
     }
 

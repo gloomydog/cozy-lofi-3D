@@ -2,16 +2,17 @@
 use std::sync::{Arc, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}};
 
 const SR: u32 = 32000;
-/// 和音の弾き方: 拍で押さえる / 1音ずつ散らす / ゆっくり重ねる
+/// 和音の弾き方: 拍で押さえる / 1音ずつ散らす / ゆっくり重ねる / 箏のように掻き上げる / 3拍子 / ボサノバ
 #[derive(Clone, Copy, PartialEq)]
-enum Hand { Comp, Arp, Pad }
+enum Hand { Comp, Arp, Pad, Koto, Waltz, Bossa }
+impl Hand { /** 1小節の長さ (16分音符の数) */ fn bar(self) -> u64 { if self == Hand::Waltz { 12 } else { 16 } } }
 /// 曲調。chords は8小節分の (左手の低音, 右手の4音)
 pub struct Track {
     pub name: &'static str, bpm: f32, chords: [(u8, [u8; 4]); 8], scale: [u8; 8], hand: Hand, swing: f32,
     /** 和音の音量と減り方 */ chord: [f32; 2], /** 旋律の音量、減り方、出やすさ */ mel: [f32; 3], /** 音の立ち上がりの速さ */ attack: f32, /** 音色: 濁り、2倍音、7倍音 */ tone: [f32; 3],
     /** 低音の音量と減り方 */ bass: [f32; 2], drums: f32, /** 音のこもり具合 (小さいほどこもる) */ soft: f32, /** 1秒あたりの針音や雨粒 */ pops: f32, rain: f32, gain: f32,
 }
-pub static TRACKS: [Track; 4] = [
+pub static TRACKS: [Track; 7] = [
     // Fmaj7 Em7 Dm7 Cmaj7 / Fmaj7 Em7 Am7 Gm7
     Track { name: "Lofi Beats", bpm: 74., chords: [(41, [57, 60, 64, 67]), (40, [55, 59, 62, 67]), (38, [57, 60, 65, 69]), (36, [55, 59, 64, 67]), (41, [57, 60, 64, 69]), (40, [55, 59, 64, 66]), (45, [55, 60, 64, 71]), (43, [58, 62, 65, 69])], scale: [67, 69, 72, 74, 76, 79, 81, 84],
         hand: Hand::Comp, swing: 0.16, chord: [0.085, 1.1], mel: [0.075, 2., 0.22], attack: 160., tone: [0.10, 0.22, 0.05], bass: [0.20, 2.2], drums: 1., soft: 0.42, pops: 5., rain: 0., gain: 1. },
@@ -24,6 +25,15 @@ pub static TRACKS: [Track; 4] = [
     // Fmaj9 Cmaj9 Am9 G6
     Track { name: "Sleepy Ambient", bpm: 48., chords: [(41, [60, 64, 67, 69]), (36, [59, 62, 64, 67]), (45, [59, 60, 64, 67]), (43, [59, 62, 64, 69]), (41, [57, 60, 64, 67]), (40, [59, 62, 67, 71]), (38, [57, 60, 64, 65]), (43, [57, 59, 62, 67])], scale: [67, 69, 72, 74, 76, 79, 81, 84],
         hand: Hand::Pad, swing: 0., chord: [0.105, 0.34], mel: [0.050, 0.7, 0.10], attack: 0.9, tone: [0.04, 0.12, 0.], bass: [0.13, 0.35], drums: 0., soft: 0.26, pops: 0., rain: 0.18, gain: 1.2 },
+    // 都節の音階 (レ ミ♭ ソ ラ シ♭): Dsus4 Gm9 E♭maj7 Dsus4♭9 / B♭maj7 Gm7 E♭maj7 A7sus4
+    Track { name: "Tatami Breeze", bpm: 66., chords: [(38, [57, 62, 67, 69]), (43, [58, 62, 67, 69]), (39, [58, 62, 67, 70]), (38, [57, 62, 63, 67]), (46, [58, 62, 65, 69]), (43, [55, 62, 67, 70]), (39, [55, 58, 62, 67]), (45, [57, 62, 64, 67])], scale: [69, 70, 74, 75, 79, 81, 82, 86],
+        hand: Hand::Koto, swing: 0.03, chord: [0.100, 1.5], mel: [0.080, 1.5, 0.20], attack: 420., tone: [0.30, 0.42, 0.10], bass: [0.15, 0.9], drums: 0.35, soft: 0.56, pops: 2., rain: 0.22, gain: 1.1 },
+    // Fmaj7 Dm7 Gm9 C13 / Am7 D9 Gm9 C7
+    Track { name: "Afternoon Tea", bpm: 92., chords: [(41, [57, 60, 64, 69]), (38, [57, 60, 65, 69]), (43, [58, 62, 65, 69]), (36, [58, 62, 64, 69]), (45, [55, 60, 64, 67]), (38, [54, 60, 64, 69]), (43, [58, 62, 65, 69]), (36, [58, 60, 64, 67])], scale: [69, 72, 74, 77, 79, 81, 84, 86],
+        hand: Hand::Waltz, swing: 0.08, chord: [0.070, 2.2], mel: [0.085, 1.5, 0.30], attack: 240., tone: [0.16, 0.30, 0.09], bass: [0.19, 1.6], drums: 0.40, soft: 0.52, pops: 7., rain: 0., gain: 1.1 },
+    // Dm9 G13 Cmaj9 A7♭9 / Dm9 Fm6 Em7 A7
+    Track { name: "Corner Cafe", bpm: 80., chords: [(38, [57, 60, 64, 65]), (43, [53, 59, 64, 69]), (36, [55, 59, 62, 64]), (45, [55, 61, 64, 70]), (38, [57, 60, 64, 65]), (41, [56, 60, 62, 67]), (40, [55, 59, 62, 67]), (45, [55, 61, 64, 69])], scale: [67, 69, 72, 74, 76, 79, 81, 84],
+        hand: Hand::Bossa, swing: 0.06, chord: [0.075, 2.1], mel: [0.070, 1.8, 0.20], attack: 200., tone: [0.08, 0.24, 0.04], bass: [0.20, 1.8], drums: 0.6, soft: 0.44, pops: 5., rain: 0., gain: 1.05 },
 ];
 
 #[derive(Clone, Copy, Default)]
@@ -40,19 +50,26 @@ impl Synth {
     fn note(&mut self, m: f32, attack: f32, gain: f32, decay: f32, late: f32) { self.voices[self.next] = Voice::new(hz(m), -late, attack, gain, decay); self.next = (self.next + 1) % 16; }
     /// 16分音符ごとの譜面
     fn seq(&mut self) {
-        let tr = self.tr; let s = self.step; self.step += 1; let (k, bar) = ((s % 16) as usize, (s / 16) as usize); let (root, ch) = tr.chords[bar % 8]; let part = bar / 8 % 4; // 8小節ごとに楽器を出し入れする
+        let tr = self.tr; let s = self.step; self.step += 1; let len = tr.hand.bar(); let (k, bar) = ((s % len) as usize, (s / len) as usize); let (root, ch) = tr.chords[bar % 8]; let part = bar / 8 % 4; // 8小節ごとに楽器を出し入れする
         let [vol, decay] = tr.chord;
         match tr.hand {
             Hand::Comp => if k == 0 || (k == 10 && self.rnd() < 0.6) { for (i, m) in ch.into_iter().enumerate() { let g = vol * (0.8 + 0.3 * self.rnd()) * if k == 0 { 1. } else { 0.6 }; self.note(m as f32, tr.attack, g, decay, i as f32 * 0.018); } },
             Hand::Arp => if k % 2 == 0 && (k % 8 == 0 || self.rnd() < if part == 0 { 0.55 } else { 0.85 }) { let g = vol * (0.65 + 0.3 * self.rnd()) * if k == 0 { 1.2 } else { 1. }; let late = 0.012 * self.rnd(); self.note(ch[[0, 2, 1, 3, 2, 1, 3, 2][k / 2]] as f32, tr.attack, g, decay, late); },
             Hand::Pad => if k == 0 { for (i, m) in ch.into_iter().enumerate() { let g = vol * (0.8 + 0.3 * self.rnd()); self.note(m as f32, tr.attack, g, decay, i as f32 * 0.35); } },
+            // 小節の頭で掻き上げ、あとは間をあけて1音ずつ。8小節の終わりは、高い音から流し爪で降りる
+            Hand::Koto => if k == 0 { for (i, m) in ch.into_iter().enumerate() { let g = vol * (0.75 + 0.3 * self.rnd()); self.note(m as f32, tr.attack, g, decay, i as f32 * 0.085); } }
+                else if k == 12 && bar % 8 == 7 { for i in 0..8 { self.note(tr.scale[7 - i] as f32, tr.attack, vol * (0.35 + 0.04 * i as f32), decay * 1.4, i as f32 * 0.075); } }
+                else if matches!(k, 6 | 8 | 10 | 14) && self.rnd() < 0.5 { let m = ch[(self.rnd() * 4.) as usize % 4] as f32 + if self.rnd() < 0.4 { 12. } else { 0. }; let g = vol * (0.55 + 0.3 * self.rnd()); self.note(m, tr.attack, g, decay, 0.); },
+            Hand::Waltz => if matches!(k, 4 | 8) { for (i, m) in ch.into_iter().enumerate() { let g = vol * (0.75 + 0.3 * self.rnd()) * if k == 4 { 1. } else { 0.8 }; self.note(m as f32, tr.attack, g, decay, i as f32 * 0.012); } },
+            Hand::Bossa => if if bar % 2 == 0 { matches!(k, 0 | 6 | 12) } else { matches!(k, 4 | 10) } { for (i, m) in ch.into_iter().enumerate() { let g = vol * (0.75 + 0.3 * self.rnd()); self.note(m as f32, tr.attack, g, decay, i as f32 * 0.010); } },
         }
         if tr.drums > 0. && (part > 0 || bar >= 32) {
-            if matches!(k, 0 | 7 | 10) { self.kick = 0.; self.drum[..3].fill(1.); }
-            if matches!(k, 4 | 12) { self.snare = 0.; self.drum[3] = 1.; }
+            let (kick, snare): (&[usize], &[usize]) = match tr.hand { Hand::Koto => (&[0, 10], &[]), Hand::Waltz => (&[0], &[8]), Hand::Bossa => (&[0, 6, 8, 14], if bar % 2 == 0 { &[4, 10] } else { &[2, 8, 14] }), _ => (&[0, 7, 10], &[4, 12]) };
+            if kick.contains(&k) { self.kick = 0.; self.drum[..3].fill(1.); }
+            if snare.contains(&k) { self.snare = 0.; self.drum[3] = if tr.hand == Hand::Bossa { 0.6 } else { 1. }; }
             if k % 2 == 0 { if self.rnd() > 0.12 { self.drum[4] = 1.; } }
         }
-        if match tr.hand { Hand::Comp => matches!(k, 0 | 6 | 10), Hand::Arp => k % 8 == 0, Hand::Pad => k == 0 } { self.bass = Voice::new(hz(root as f32 + if k == 6 { 7. } else { 0. }), 0., if tr.hand == Hand::Pad { 2. } else { 90. }, tr.bass[0], tr.bass[1]); }
+        if match tr.hand { Hand::Comp => matches!(k, 0 | 6 | 10), Hand::Arp => k % 8 == 0, Hand::Pad | Hand::Koto | Hand::Waltz => k == 0, Hand::Bossa => matches!(k, 0 | 6 | 8 | 14) } { self.bass = Voice::new(hz(root as f32 + if k == 6 || (k == 8 && tr.hand == Hand::Bossa) { 7. } else { 0. }), 0., if tr.hand == Hand::Pad { 2. } else { 90. }, tr.bass[0], tr.bass[1]); }
         if part != 0 && k % 2 == 0 && self.rnd() < tr.mel[2] * if part == 3 { 0.34 / 0.22 } else { 1. } { let j = (self.rnd() * 5.) as i32 - 2; self.mel = (self.mel + j).clamp(0, 7); let m = tr.scale[self.mel as usize] as f32; self.note(m, tr.attack.max(12.), tr.mel[0], tr.mel[1], 0.012); }
     }
     pub fn sample(&mut self) -> f32 {
@@ -96,28 +113,51 @@ impl Deck {
     }
 }
 
-pub struct Music { on: Arc<AtomicBool>, track: Arc<AtomicUsize> }
+pub struct Music { on: Arc<AtomicBool>, track: Arc<AtomicUsize>, thread: Option<std::thread::JoinHandle<()>> }
 impl Music {
     pub fn start(track: usize, volume: f32) -> Self {
-        let m = Music { on: Arc::new(AtomicBool::new(true)), track: Arc::new(AtomicUsize::new(track)) }; let (on, track) = (m.on.clone(), m.track.clone());
-        std::thread::Builder::new().stack_size(256 << 10).spawn(move || if let Err(e) = play(&on, &track, volume) { eprintln!("could not play music: {e}"); }).ok(); m
+        let mut m = Music { on: Arc::new(AtomicBool::new(true)), track: Arc::new(AtomicUsize::new(track)), thread: None }; let (on, track) = (m.on.clone(), m.track.clone());
+        m.thread = std::thread::Builder::new().stack_size(256 << 10).spawn(move || if let Err(e) = play(&on, &track, volume) { eprintln!("could not play music: {e}"); }).ok(); m
     }
+    /// 音の機器が使えず、止まってしまったか
+    pub fn ended(&self) -> bool { self.thread.as_ref().is_none_or(|t| t.is_finished()) }
     pub fn set(&self, track: usize) { self.track.store(track, Relaxed); }
 }
 impl Drop for Music { fn drop(&mut self) { self.on.store(false, Relaxed); } }
 
+/// 続けて鳴らす標本を buf に詰める。止まり終えたら false
+fn fill(deck: &mut Deck, on: &AtomicBool, track: &AtomicUsize, volume: f32, buf: &mut [i16]) -> bool {
+    let want = on.load(Relaxed).then(|| track.load(Relaxed)); let mut live = true;
+    for b in buf { let x = deck.next(want); live = x.is_some(); *b = ((x.unwrap_or(0.) * volume).tanh() * 32000.) as i16; } live
+}
+fn deck(track: &AtomicUsize) -> Deck { Deck::new(track.load(Relaxed), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos() | 1)) }
+#[cfg(not(windows))]
 fn play(on: &AtomicBool, track: &AtomicUsize, volume: f32) -> Result<(), alsa::Error> {
     use alsa::{Direction, ValueOr, pcm::{Access, Format, HwParams, PCM}};
     let pcm = PCM::new("default", Direction::Playback, false)?;
     { let h = HwParams::any(&pcm)?; h.set_channels(1)?; h.set_rate(SR, ValueOr::Nearest)?; h.set_format(Format::s16())?; h.set_access(Access::RWInterleaved)?; h.set_period_size_near(2048, ValueOr::Nearest)?; h.set_buffer_size_near(8192)?; pcm.hw_params(&h)?; }
-    let io = pcm.io_i16()?; let mut deck = Deck::new(track.load(Relaxed), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.subsec_nanos()));
-    let (mut buf, mut live) = ([0i16; 1024], true);
-    while live {
-        let want = on.load(Relaxed).then(|| track.load(Relaxed));
-        for b in &mut buf { let x = deck.next(want); live = x.is_some(); *b = ((x.unwrap_or(0.) * volume).tanh() * 32000.) as i16; }
-        let mut o = 0; while o < buf.len() { match io.writei(&buf[o..]) { Ok(n) => o += n, Err(e) => pcm.try_recover(e, true)? } }
-    }
+    let io = pcm.io_i16()?; let (mut deck, mut buf, mut live) = (deck(track), [0i16; 1024], true);
+    while live { live = fill(&mut deck, on, track, volume, &mut buf); let mut o = 0; while o < buf.len() { match io.writei(&buf[o..]) { Ok(n) => o += n, Err(e) => pcm.try_recover(e, true)? } } }
     pcm.drain()
+}
+/// waveOut で鳴らす。標本の速さは Windows が機器に合わせて変える
+#[cfg(windows)]
+fn play(on: &AtomicBool, track: &AtomicUsize, volume: f32) -> Result<(), String> {
+    use windows_sys::Win32::{Foundation::CloseHandle, Media::Audio::*, System::Threading::{CreateEventW, WaitForSingleObject}};
+    const N: usize = 1024; const HDR: u32 = size_of::<WAVEHDR>() as u32;
+    unsafe {
+        let ev = CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()); let f = WAVEFORMATEX { wFormatTag: 1, nChannels: 1, nSamplesPerSec: SR, nAvgBytesPerSec: SR * 2, nBlockAlign: 2, wBitsPerSample: 16, cbSize: 0 }; let mut out: HWAVEOUT = std::ptr::null_mut();
+        let e = waveOutOpen(&mut out, WAVE_MAPPER, &f, ev as usize, 0, CALLBACK_EVENT); if e != 0 { CloseHandle(ev); return Err(format!("waveOutOpen {e}")) }
+        let mut deck = deck(track); let mut bufs = vec![[0i16; N]; 5]; let mut hs: Vec<WAVEHDR> = bufs.iter_mut().map(|b| { let mut h: WAVEHDR = std::mem::zeroed(); h.lpData = b.as_mut_ptr() as _; h.dwBufferLength = (N * 2) as u32; h }).collect();
+        let p = hs.as_mut_ptr(); let done = |i: usize| (&raw const (*p.add(i)).dwFlags).read_unaligned() & WHDR_DONE != 0; // 鳴り終えた印は Windows が書くので、参照を作らずに読む
+        for i in 0..bufs.len() { waveOutPrepareHeader(out, p.add(i), HDR); } let (mut live, mut err, mut sent) = (true, 0, 0);
+        while live && err == 0 {
+            for (i, b) in bufs.iter_mut().enumerate() { if live && err == 0 && (sent < 5 || done(i)) { live = fill(&mut deck, on, track, volume, b); sent += 1; err = waveOutWrite(out, p.add(i), HDR); } }
+            if live { WaitForSingleObject(ev, 100); }
+        }
+        for _ in 0..50 { if err != 0 || (0..bufs.len().min(sent)).all(done) { break } WaitForSingleObject(ev, 20); } // 鳴り終えるまで
+        waveOutReset(out); for i in 0..bufs.len() { waveOutUnprepareHeader(out, p.add(i), HDR); } waveOutClose(out); CloseHandle(ev); if err != 0 { Err(format!("waveOutWrite {err}")) } else { Ok(()) }
+    }
 }
 
 #[cfg(test)]
@@ -131,15 +171,17 @@ mod tests {
     #[test] fn rain_keeps_playing() { plays(1); }
     #[test] fn piano_keeps_playing() { plays(2); }
     #[test] fn ambient_keeps_playing() { plays(3); }
+    #[test] fn koto_keeps_playing() { plays(4); }
+    #[test] fn waltz_keeps_playing() { plays(5); }
+    #[test] fn bossa_keeps_playing() { plays(6); }
     /// 切り替えても音が跳ばず、止めると終わる
     #[test]
     fn switches_and_stops() {
         let mut d = Deck::new(0, 5); let (mut last, mut turns) = (0f32, 0);
-        for i in 0..SR as usize * 12 {
+        for i in 0..SR as usize * 3 * TRACKS.len() {
             let (was, t) = (d.track, i / (SR as usize * 3)); let x = d.next(Some(t)).unwrap(); if d.track != t { assert!(i % (SR as usize * 3) < 8002, "切り替えが遅い"); }
             if d.track != was { turns += 1; assert!(last.abs() < 1e-3 && x.abs() < 1e-3, "{last} → {x}"); } last = x;
         }
-        assert_eq!(turns, 3);
-        assert_eq!(d.track, 3); assert!((0..8002).any(|_| d.next(None).is_none()));
+        assert_eq!((turns, d.track), (TRACKS.len() - 1, TRACKS.len() - 1)); assert!((0..8002).any(|_| d.next(None).is_none()));
     }
 }

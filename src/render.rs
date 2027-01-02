@@ -37,18 +37,18 @@ void main(){
 const ROOM_FS: &str = r#"#version 300 es
 precision mediump float; in vec3 c; out vec4 o;
 void main(){ o=vec4(pow(1.-exp(-1.9*c),vec3(.4545)),1.); }"#;
-// 光の粒・湯気・影・時計の針・窓の外。uv.x>8 は空、uv が ±1 なら丸くぼかす、0 なら塗りつぶし
+// 光の粒・湯気・影・時計の針・窓の外。uv.x>8 は空 (部屋をぐるりと囲む1つの景色。どの窓からも続きが見える)、uv が ±1 なら丸くぼかす、0 なら塗りつぶし
 const FX_VS: &str = r#"#version 300 es
 layout(location=0) in vec3 pos; layout(location=1) in vec2 uv; layout(location=2) in vec4 col; uniform mat4 vp; out vec2 q; out vec4 c;
 void main(){ q=uv; c=col; gl_Position=vp*vec4(pos,1.); }"#;
 const FX_FS: &str = r#"#version 300 es
-precision highp float; in vec2 q; in vec4 c; uniform vec3 top, bot; uniform float night, t; out vec4 o;
+precision highp float; in vec2 q; in vec4 c; uniform vec3 top, bot; uniform float night, t; uniform vec2 moon; out vec4 o;
 float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 void main(){
   if(q.x<8.){ float a=c.a*(1.-smoothstep(.1,1.,length(q))); o=vec4(c.rgb*a,a); return; }
-  vec2 p=vec2(q.x-10.,q.y); vec3 s=mix(bot,top,smoothstep(.15,1.,p.y)); // p: 0..1
+  vec2 p=vec2(q.x-20.,q.y); vec3 s=mix(bot,top,smoothstep(.15,1.,p.y));
   vec2 g=p*vec2(22.,30.), i=floor(g); float r=h(i); if(r>.86) s+=night*(1.-smoothstep(.0,.13,length(fract(g)-.5)))*(.6+.4*sin(t*(1.+r)+r*90.));
-  float m=length((p-vec2(.70,.80))*vec2(1.,1.35)); s+=night*vec3(1.,.93,.75)*((1.-smoothstep(.055,.065,m))+.22*exp(-m*9.));
+  float m=length((p-moon)*vec2(1.,1.35)); s+=night*vec3(1.,.93,.75)*((1.-smoothstep(.055,.065,m))+.22*exp(-m*9.));
   float a1=.30+.05*sin(p.x*7.+1.)+.02*sin(p.x*17.), a2=.20+.04*sin(p.x*9.+3.);
   s=mix(s,bot*vec3(.52,.66,.62),1.-smoothstep(a1-.004,a1+.004,p.y)); s=mix(s,bot*vec3(.30,.44,.38),1.-smoothstep(a2-.004,a2+.004,p.y));
   o=vec4(s,1.);
@@ -72,10 +72,10 @@ impl Fx {
     pub fn line(&mut self, a: Vec3, b: Vec3, n: Vec3, w: f32, c: [f32; 4]) { let s = (b - a).cross(n).normalize_or_zero() * w; self.quad([a - s, b - s, b + s, a + s], [[0.; 2]; 4], c); }
 }
 
-pub struct Frame<'a> { pub view: Mat4, pub proj: Mat4, pub light: &'a Light, pub time: f32, pub px: f32, /** 描かないと、キャラの絵だけになる */ pub room: bool, pub body: Option<Body<'a>> }
+pub struct Frame<'a> { pub view: Mat4, pub proj: Mat4, pub light: &'a Light, pub time: f32, pub px: f32, /** 空での月の位置 */ pub moon: [f32; 2], /** 描かないと、キャラの絵だけになる */ pub room: bool, pub body: Option<Body<'a>> }
 pub struct Body<'a> { pub world: Mat4, pub joints: &'a [Mat4], pub gaze: (f32, f32), pub tint: Vec3 }
 type U = Option<glow::UniformLocation>;
-pub struct Renderer { gl: glow::Context, prog: [glow::Program; 4], cu: [U; 6], ru: [U; 4], fu: [U; 5], fxvao: glow::VertexArray, fxbo: glow::Buffer, ubo: glow::Buffer, /** 部屋と、編集画面の見本 */ mesh: [Mesh; 2], atlas: Option<glow::Texture>, actor: Option<Actor>, pick: Option<glow::Texture> }
+pub struct Renderer { gl: glow::Context, prog: [glow::Program; 4], cu: [U; 6], ru: [U; 4], fu: [U; 6], fxvao: glow::VertexArray, fxbo: glow::Buffer, ubo: glow::Buffer, /** 部屋と、編集画面の見本 */ mesh: [Mesh; 2], atlas: Option<glow::Texture>, actor: Option<Actor>, pick: Option<glow::Texture> }
 struct Mesh { vao: glow::VertexArray, vbo: glow::Buffer, ibo: glow::Buffer, n: i32 }
 /// 編集画面: 絵の大きさ (画素)、拡大率、見本ごとの三角形の範囲
 pub struct Over<'a, A> { pub ui: &'a Ui<A>, pub scale: f32, pub parts: &'a [(usize, usize)] }
@@ -83,12 +83,13 @@ pub struct Over<'a, A> { pub ui: &'a Ui<A>, pub scale: f32, pub parts: &'a [(usi
 struct Actor { vao: glow::VertexArray, vbo: glow::Buffer, ibo: glow::Buffer, tex: Vec<glow::Texture>, face: glow::Texture, ranges: Vec<(glow::Texture, usize, usize)>, outlined: usize, outline: [f32; 3] }
 
 impl Renderer {
-    pub fn new(gl: glow::Context) -> Self {
+    /// es: OpenGL ES で動かす。false なら、ふつうの OpenGL 3.3
+    pub fn new(gl: glow::Context, es: bool) -> Self {
         unsafe {
             let program = |vs: &str, fs: &str| {
                 let p = gl.create_program().unwrap();
                 for (ty, src) in [(glow::VERTEX_SHADER, vs), (glow::FRAGMENT_SHADER, fs)] {
-                    let s = gl.create_shader(ty).unwrap(); gl.shader_source(s, src); gl.compile_shader(s);
+                    let s = gl.create_shader(ty).unwrap(); gl.shader_source(s, &if es { src.to_string() } else { src.replacen("#version 300 es", "#version 330 core", 1) }); gl.compile_shader(s);
                     assert!(gl.get_shader_compile_status(s), "{}", gl.get_shader_info_log(s)); gl.attach_shader(p, s); gl.delete_shader(s);
                 }
                 gl.link_program(p); assert!(gl.get_program_link_status(p), "{}", gl.get_program_info_log(p)); p
@@ -106,7 +107,7 @@ impl Renderer {
             let ubo = gl.create_buffer().unwrap(); gl.bind_buffer(glow::UNIFORM_BUFFER, Some(ubo)); gl.buffer_data_size(glow::UNIFORM_BUFFER, 128 * 64, glow::DYNAMIC_DRAW);
             gl.uniform_block_binding(prog[0], gl.get_uniform_block_index(prog[0], "Joints").unwrap(), 0); gl.bind_buffer_base(glow::UNIFORM_BUFFER, 0, Some(ubo));
             gl.enable(glow::DEPTH_TEST); gl.depth_func(glow::LEQUAL); gl.clear_color(0., 0., 0., 0.); gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
-            let cu = ["view", "proj", "line", "ink", "gaze", "tint"].map(|n| loc(0, n)); let ru = ["vp", "day", "lamp", "t"].map(|n| loc(1, n)); let fu = ["vp", "top", "bot", "night", "t"].map(|n| loc(2, n));
+            let cu = ["view", "proj", "line", "ink", "gaze", "tint"].map(|n| loc(0, n)); let ru = ["vp", "day", "lamp", "t"].map(|n| loc(1, n)); let fu = ["vp", "top", "bot", "night", "t", "moon"].map(|n| loc(2, n));
             Renderer { prog, cu, ru, fu, fxvao, fxbo, ubo, mesh, atlas: None, actor: None, pick: None, gl }
         }
     }
@@ -166,7 +167,7 @@ impl Renderer {
             if x.v.is_empty() { return }
             gl.use_program(Some(self.prog[2])); gl.bind_vertex_array(Some(self.fxvao));
             gl.uniform_matrix_4_f32_slice(self.fu[0].as_ref(), false, &vp); gl.uniform_3_f32_slice(self.fu[1].as_ref(), &l.top.to_array()); gl.uniform_3_f32_slice(self.fu[2].as_ref(), &l.bot.to_array());
-            gl.uniform_1_f32(self.fu[3].as_ref(), l.night); gl.uniform_1_f32(self.fu[4].as_ref(), f.time);
+            gl.uniform_1_f32(self.fu[3].as_ref(), l.night); gl.uniform_1_f32(self.fu[4].as_ref(), f.time); gl.uniform_2_f32(self.fu[5].as_ref(), f.moon[0], f.moon[1]);
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.fxbo)); gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, &x.v, glow::STREAM_DRAW);
             if blend { gl.enable(glow::BLEND); gl.depth_mask(false); }
             gl.draw_arrays(glow::TRIANGLES, 0, (x.v.len() / 24) as i32);
@@ -222,28 +223,33 @@ impl Renderer {
         }
         flat(&o.ui.over);
     }
+}
 
-    /// 画面に出さず RGBA 画像として描画 (確認用)
-    pub fn shot<A>(&self, area: i32, w: i32, h: i32, f: &Frame, back: &Fx, front: &Fx, cards: &Fx, over: Option<Over<A>>) -> Vec<u8> {
-        let gl = &self.gl;
+/// 画面に出さずに描く先。bind してから描き、read で取り出す
+pub struct Canvas { ms: glow::Framebuffer, rs: glow::Framebuffer, rbs: Vec<glow::Renderbuffer>, size: (i32, i32) }
+impl Canvas {
+    pub fn new(r: &Renderer, w: i32, h: i32) -> Canvas {
+        let gl = &r.gl; let mut rbs = vec![];
+        let mut fb = |samples| unsafe {
+            let f = gl.create_framebuffer().unwrap(); gl.bind_framebuffer(glow::FRAMEBUFFER, Some(f));
+            for (fmt, at) in [(glow::RGBA8, glow::COLOR_ATTACHMENT0), (glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT)] {
+                if samples == 0 && at == glow::DEPTH_ATTACHMENT { continue } let b = gl.create_renderbuffer().unwrap(); gl.bind_renderbuffer(glow::RENDERBUFFER, Some(b)); gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, samples, fmt, w, h);
+                gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, at, glow::RENDERBUFFER, Some(b)); rbs.push(b);
+            }
+            f
+        };
+        let (ms, rs) = (fb(4), fb(0)); Canvas { ms, rs, rbs, size: (w, h) }
+    }
+    pub fn bind(&self, r: &Renderer) { unsafe { r.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.ms)); } }
+    /// 下の行から順に、乗算済みαの RGBA (bgra なら BGRA) で取り出す
+    pub fn read(&self, r: &Renderer, px: &mut [u8], bgra: bool) {
+        let (gl, (w, h)) = (&r.gl, self.size); assert_eq!(px.len(), (w * h * 4) as usize);
         unsafe {
-            let mut rbs = vec![];
-            let mut fb = |samples| {
-                let f = gl.create_framebuffer().unwrap(); gl.bind_framebuffer(glow::FRAMEBUFFER, Some(f));
-                for (fmt, at) in [(glow::RGBA8, glow::COLOR_ATTACHMENT0), (glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT)] {
-                    let r = gl.create_renderbuffer().unwrap(); gl.bind_renderbuffer(glow::RENDERBUFFER, Some(r)); gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, samples, fmt, w, h);
-                    gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, at, glow::RENDERBUFFER, Some(r)); rbs.push(r);
-                }
-                f
-            };
-            let (ms, rs) = (fb(4), fb(0)); gl.bind_framebuffer(glow::FRAMEBUFFER, Some(ms)); self.draw(area, w, h, f, back, front, cards, over);
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(rs)); gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST); gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(rs));
-            let mut px = vec![0u8; (w * h * 4) as usize]; gl.read_pixels(0, 0, w, h, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut px)));
-            assert_eq!(gl.get_error(), glow::NO_ERROR);
-            gl.delete_framebuffer(ms); gl.delete_framebuffer(rs); for r in rbs { gl.delete_renderbuffer(r); }
-            px.chunks(w as usize * 4).rev().flatten().copied().collect()
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.ms)); gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.rs)); gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST); gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.rs));
+            gl.read_pixels(0, 0, w, h, if bgra { glow::BGRA } else { glow::RGBA }, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(px))); let e = gl.get_error(); assert_eq!(e, glow::NO_ERROR);
         }
     }
+    pub fn free(self, r: &Renderer) { unsafe { r.gl.delete_framebuffer(self.ms); r.gl.delete_framebuffer(self.rs); for b in self.rbs { r.gl.delete_renderbuffer(b); } } }
 }
 
 /// キャラの立つ場所の明るさ。ランプの近くほど、その色に照らされる

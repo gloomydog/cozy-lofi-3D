@@ -16,6 +16,7 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
     if ol: o.data['ol'] = ol.thickness; o.modifiers.remove(ol); o.data.materials.pop(index=len(o.data.materials)-1)
     if o.name in RATIO: m = o.modifiers.new('D', 'DECIMATE'); m.ratio = RATIO[o.name]; bpy.ops.object.modifier_move_to_index(modifier='D', index=0); bpy.ops.object.modifier_apply(modifier='D')
     n += sum(len(p.vertices)-2 for p in o.data.polygons)
+import motions; motions.add_all()  # この部屋だけの小道具と動き
 for m in bpy.data.materials:
     nt = m.node_tree
     if not nt or 'PBR' not in nt.nodes: continue
