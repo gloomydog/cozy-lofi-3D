@@ -1,5 +1,7 @@
 # cozy-lofi-3D
 
+**English** | [简体中文](README.zh-CN.md)
+
 **A cozy little 3D room that floats on your Linux or Windows desktop, with a tiny companion living in it.**
 
 **[Get it on itch.io](https://gloomydog-game.itch.io/claude-chan-big-fat-fish-lofi-cozy-room)** or from [GitHub Releases](https://github.com/gloomydog/cozy-lofi-3D/releases).
